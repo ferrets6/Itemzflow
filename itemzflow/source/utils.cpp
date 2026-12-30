@@ -307,7 +307,7 @@ int ItemzLaunchByUri(const char *uri) {
   return sceShellUIUtilLaunchByUri(uri, &Param);
 }
 
-bool copyFile(std::string source, std::string dest, bool show_progress) {
+bool copyFile(std::string source, std::string dest, bool show_progress, std::string label) {
   std::string buf;
   int src = sceKernelOpen(source.c_str(), 0x0000, 0);
   if (src > 0) {
@@ -341,7 +341,8 @@ bool copyFile(std::string source, std::string dest, bool show_progress) {
             uint32_t g_progress = (uint32_t)(((float)total / len) * 100.f);
             int status = sceMsgDialogUpdateStatus();
             if (ORBIS_COMMON_DIALOG_STATUS_RUNNING == status) {
-              buf = fmt::format("{0:}...\n Size: {1:}",
+              buf = fmt::format("{0:}{1:}...\n Size: {2:}",
+                                label.empty() ? "" : label + "\n",
                                 getLangSTR(LANG_STR::COPYING_FILE), size);
               sceMsgDialogProgressBarSetValue(0, g_progress);
               sceMsgDialogProgressBarSetMsg(0, buf.c_str());

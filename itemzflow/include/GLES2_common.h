@@ -349,6 +349,9 @@ typedef enum {
     SEL_REMASTER,
     SEL_DLC,
     SEL_FPKG,
+    SEL_FPKG_BASE,
+    SEL_FPKG_PATCH,
+    SEL_FPKG_DLC,
     SEL_RESET = 999,
     SEL_RUNNING_NOW = 696969
 } Dump_Multi_Sels;

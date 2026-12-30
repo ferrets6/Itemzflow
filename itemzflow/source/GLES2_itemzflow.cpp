@@ -1572,6 +1572,93 @@ save_setting:
     };
 }
 
+#if defined(__ORBIS__)
+struct Fpkg_File {
+  std::string name, src, dst;
+  bool copied;
+};
+
+// Copies the base game, patch and DLC packages. A failed file does not stop the
+// others, at the end only the failed ones can be retried.
+static void Backup_Fpkg(const std::string &path, multi_select_options::Dump_Multi_Sels opt) {
+  std::string tid = title_id.get();
+  std::string base_path = fmt::format("{}/{}", path, tid);
+  std::vector<Fpkg_File> files;
+
+  if (opt == SEL_FPKG || opt == SEL_FPKG_BASE)
+    files.push_back({getLangSTR(LANG_STR::FPKG_BASE), all_apps[g_idx].info.package, fmt::format("{}/{}_base.pkg", base_path, tid), false});
+
+  std::string patch_path;
+  if ((opt == SEL_FPKG || opt == SEL_FPKG_PATCH) && does_patch_exist(tid, patch_path))
+    files.push_back({getLangSTR(LANG_STR::FPKG_PATCH), patch_path, fmt::format("{}/{}_patch.pkg", base_path, tid), false});
+
+  std::string addcont_path = "/mnt/disc/addcont/" + tid;
+  if (if_exists(("/user/addcont/" + tid).c_str()))
+    addcont_path = "/user/addcont/" + tid;
+  else if (if_exists(("/mnt/ext0/user/addcont/" + tid).c_str()))
+    addcont_path = "/mnt/ext0/user/addcont/" + tid;
+
+  for (const auto &dlc : query_dlc_database(tid)) {
+    if (opt != SEL_FPKG && opt != SEL_FPKG_DLC)
+      break;
+    std::string dlc_name = std::get<1>(dlc);
+    std::string pkg = fmt::format("{}/{}/ac.pkg", addcont_path, std::get<0>(dlc));
+    log_info("DLC Name: %s, content_id: %s, path: %s", dlc_name.c_str(), std::get<2>(dlc).c_str(), pkg.c_str());
+    if (if_exists(pkg.c_str()))
+      files.push_back({dlc_name, pkg, fmt::format("{}/{}.pkg", base_path, dlc_name), false});
+    else
+      log_error("path: %s is NOT A PKG", pkg.c_str());
+  }
+
+  if (files.empty()) {
+    ani_notify(NOTIFI::WARNING, getLangSTR(opt == SEL_FPKG_PATCH ? LANG_STR::NO_PATCH_AVAIL : LANG_STR::NO_DLC_AVAIL), "");
+    return;
+  }
+
+  // only the selected files have to fit
+  uint64_t needed = 0;
+  for (const auto &file : files) {
+    struct stat st;
+    if (stat(file.src.c_str(), &st) == 0)
+      needed += st.st_size;
+  }
+  int free_gb = check_free_space(path.c_str());
+  if (((uint64_t)free_gb << 30) < needed) {
+    ani_notify(NOTIFI::WARNING, getLangSTR(LANG_STR::NOT_ENOUGH_FREE_SPACE), fmt::format("{} GBs | {}: {}", free_gb, tid, calculateSize(needed)));
+    return;
+  }
+
+  bool to_usb = path.find("/mnt/usb") != std::string::npos;
+  while (true) {
+    std::string copied, failed;
+    for (size_t i = 0; i < files.size(); i++) {
+      Fpkg_File &file = files[i];
+      // if the drive is gone the remaining files would fail too
+      if (!file.copied && !(to_usb && usbpath() == -1)) {
+        log_info("copying %s to %s", file.src.c_str(), file.dst.c_str());
+        mkdir(base_path.c_str(), 0777);
+        file.copied = copyFile(file.src, file.dst, true, fmt::format("{} ({}/{})", file.name, i + 1, files.size()));
+      }
+      std::string &list = file.copied ? copied : failed;
+      list += (list.empty() ? "" : ", ") + file.name;
+    }
+
+    if (failed.empty()) {
+      ani_notify(NOTIFI::SUCCESS, getLangSTR(LANG_STR::FPKG_COPY_SUCCESS), "");
+      return;
+    }
+
+    log_error("copied: %s | failed: %s", copied.c_str(), failed.c_str());
+    std::string msg = fmt::format("{}: {}\n{}: {}\n\n{}", getLangSTR(LANG_STR::FPKG_COPIED), copied.empty() ? "-" : copied,
+                                  getLangSTR(LANG_STR::FPKG_FAILED), failed, getLangSTR(LANG_STR::FPKG_RETRY_Q));
+    if (custom_Confirmation_Msg(msg, getLangSTR(LANG_STR::FPKG_RETRY), getLangSTR(LANG_STR::FPKG_CANCEL)) != YES) {
+      ani_notify(NOTIFI::WARNING, getLangSTR(LANG_STR::FPKG_COPY_FAILED), failed);
+      return;
+    }
+  }
+}
+#endif
+
 void Start_Dump(std::string name, std::string path, multi_select_options::Dump_Multi_Sels opt) {
   #if defined(__ORBIS__)
   std::string patch_dir;
@@ -1584,67 +1671,12 @@ void Start_Dump(std::string name, std::string path, multi_select_options::Dump_M
   }
 
   if (if_exists(path.c_str())) {
+    if (opt >= SEL_FPKG && opt <= SEL_FPKG_DLC) {
+      Backup_Fpkg(path, opt);
+      return;
+    }
     if (check_free_space(path.c_str()) >= app_inst_util_get_size(title_id.get().c_str())) {
-      if (opt == SEL_FPKG) {
-          std::string base_path = fmt::format("{}/{}", path, title_id.get());
-          mkdir(base_path.c_str(), 0777);
-          tmp = fmt::format("{}/{}_base.pkg", base_path, title_id.get());
-          log_info("path is %s", tmp.c_str());
-          if (!copyFile(all_apps[g_idx].info.package, tmp, true)){
-              ani_notify(NOTIFI::WARNING, getLangSTR(LANG_STR::FPKG_COPY_FAILED), "");
-              return;
-          }
-          tmp = fmt::format("{}/{}_patch.pkg", base_path, title_id.get());
-          log_info("path is %s", tmp.c_str());
-          if (does_patch_exist(title_id.get(), patch_dir)){
-              if (!copyFile(patch_dir, tmp, true)){
-                   ani_notify(NOTIFI::WARNING, getLangSTR(LANG_STR::FPKG_COPY_FAILED), "");
-                   return;
-               }
-          }
-
-         std::vector < std::tuple < std::string, std::string, std::string >> dlc_info = query_dlc_database(title_id.get());
-         for (const auto & result: dlc_info) {
-             // std::cout << "PKG: " << std::get < 0 > (result) << " | DLC Name: " << std::get < 1 > (result) << " | Full Content ID: " << std::get < 2 > (result) << std::endl;
-              log_info("PKG: %s, | DLC Name: %s, content_id %s", std::get < 0 > (result).c_str(), std::get < 1 > (result).c_str(), std::get < 2 > (result).c_str());
-         }
-
-        std::string addcont_path_str;
-        std::string user_addcont_dir = "/user/addcont/" + title_id.get();
-        std::string ext_addcont_dir = "/mnt/ext0/user/addcont/" + title_id.get();
-        std::string disc_addcont_dir = "/mnt/disc/addcont/" + title_id.get();
-
-        if (if_exists(user_addcont_dir.c_str())) {
-         addcont_path_str = user_addcont_dir;
-        } else if (if_exists(ext_addcont_dir.c_str())) {
-           addcont_path_str = ext_addcont_dir;
-        } else {
-          addcont_path_str = disc_addcont_dir;
-        }
-
-        for (const auto & result: dlc_info) {
-            std::filesystem::path pkg_path(addcont_path_str + "/" + std::get < 0 > (result));
-            log_info("path: %s", pkg_path.string().c_str());
-            if (std::filesystem::is_directory(pkg_path)) {
-                pkg_path /= "ac.pkg";
-                if (std::filesystem::exists(pkg_path) && std::filesystem::is_regular_file(pkg_path)) {
-                     tmp = fmt::format("{}/{}.pkg", base_path, std::get<1>(result));
-                    if (!copyFile(pkg_path, tmp, true)){
-                        ani_notify(NOTIFI::WARNING, getLangSTR(LANG_STR::FPKG_COPY_FAILED), "");
-                        return;
-                    }
-                }
-                else{
-                   log_error("path: %s is NOT A PKG", pkg_path.string().c_str());
-                }
-            }
-        }
-
-        ani_notify(NOTIFI::SUCCESS, getLangSTR(LANG_STR::FPKG_COPY_SUCCESS), "");
-
-        return;
-      } 
-      else if (opt == SEL_GAME_PATCH) {
+      if (opt == SEL_GAME_PATCH) {
 
            if (!does_patch_exist(title_id.get(), patch_dir)) {
                ani_notify(NOTIFI::WARNING, getLangSTR(LANG_STR::NO_PATCH_AVAIL), "");

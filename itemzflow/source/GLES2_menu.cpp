@@ -242,7 +242,13 @@ std::string dumper_opt_get_str(Dump_Multi_Sels num) {
     case SEL_DLC:
         return getLangSTR(LANG_STR::SEL_DLC1);
     case SEL_FPKG:
-        return getLangSTR(LANG_STR::BACKUP_FPKG);
+        return "FPKG: " + getLangSTR(LANG_STR::FPKG_ALL);
+    case SEL_FPKG_BASE:
+        return "FPKG: " + getLangSTR(LANG_STR::FPKG_BASE);
+    case SEL_FPKG_PATCH:
+        return "FPKG: " + getLangSTR(LANG_STR::FPKG_PATCH);
+    case SEL_FPKG_DLC:
+        return "FPKG: DLC";
     default:
         return "OUT_OF_INDEX_ERROR";
     }
@@ -700,19 +706,22 @@ static void layout_compose_text(view_t vw, int idx, vec2 &pen, bool save_text)
                 if (idx == cf_ops::REG_OPTS::DUMP_GAME){
                     if (all_apps[g_idx].flags.is_fpkg){
                        if(!all_apps[g_idx].flags.is_dumpable){
-                          li.multi_sel.pos.w = 1;
-                          get->Dump_opt = SEL_FPKG;
-                          tmp = dumper_opt_get_str(SEL_FPKG);
+                          // only the FPKG options, starting from SEL_FPKG
+                          li.multi_sel.pos.w = SEL_FPKG_DLC - SEL_FPKG + 1;
+                          if (li.multi_sel.pos.y >= li.multi_sel.pos.w)
+                              li.multi_sel.pos.y = 0;
+                          get->Dump_opt = (Dump_Multi_Sels)(SEL_FPKG + li.multi_sel.pos.y);
+                          tmp = fmt::format("< {0:.20} >", dumper_opt_get_str(get->Dump_opt));
                           break;
                         }
                         else
-                           li.multi_sel.pos.w = 7;
+                           li.multi_sel.pos.w = SEL_FPKG_DLC + 1;
                     }
                     else {
                         if(!all_apps[g_idx].flags.is_fpkg){
                            li.multi_sel.pos.w = 6;
-                           if (li.multi_sel.pos.y == SEL_FPKG)
-                               li.multi_sel.pos.y--;
+                           if (li.multi_sel.pos.y >= SEL_FPKG)
+                               li.multi_sel.pos.y = SEL_DLC;
                         }
                         else{
                             li.multi_sel.pos.y = SEL_RESET;
@@ -917,7 +926,7 @@ static void layout_compose_text(view_t vw, int idx, vec2 &pen, bool save_text)
                     if (li.multi_sel.is_active && li.multi_sel.pos.x == FIRST_MULTI_LINE)
                     {
                         // show '< X >' around Option
-                        switch (li.multi_sel.pos.y)
+                        switch (get->Dump_opt)
                         {
                         case SEL_DUMP_ALL:
                             print_option_info(l, pen, "", getLangSTR(LANG_STR::SEL_DUMP_ALL_INFO), false);
@@ -935,6 +944,9 @@ static void layout_compose_text(view_t vw, int idx, vec2 &pen, bool save_text)
                             print_option_info(l, pen, "", getLangSTR(LANG_STR::SEL_DLC_INFO), false);
                             break;
                         case SEL_FPKG:
+                        case SEL_FPKG_BASE:
+                        case SEL_FPKG_PATCH:
+                        case SEL_FPKG_DLC:
                             print_option_info(l, pen, "", getLangSTR(LANG_STR::BACKUP_FPKG_INFO), false);
                             break;
                         default:
