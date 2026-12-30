@@ -682,7 +682,7 @@ std::vector<std::tuple<std::string, std::string, std::string>> query_dlc_databas
 uint32_t ps4_fw_version(void);
 bool is_png_vaild(const char *relative_path, int *width, int *height);
 layout_t& getLayoutbyView(view_t view);
-bool copyFile(std::string source, std::string dest, bool show_progress, std::string label = "");
+bool copyFile(std::string source, std::string dest, bool show_progress, std::string label = "", bool *cancelled = nullptr);
 void ProgSetMessagewText(int prog, const char* fmt, ...);
 bool rmtree(const char path[]);
 void scan_for_disc();

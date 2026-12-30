@@ -1637,7 +1637,12 @@ static void Backup_Fpkg(const std::string &path, multi_select_options::Dump_Mult
       if (!file.copied && !(to_usb && usbpath() == -1)) {
         log_info("copying %s to %s", file.src.c_str(), file.dst.c_str());
         mkdir(base_path.c_str(), 0777);
-        file.copied = copyFile(file.src, file.dst, true, fmt::format("{} ({}/{})", file.name, i + 1, files.size()));
+        bool cancelled = false;
+        file.copied = copyFile(file.src, file.dst, true, fmt::format("{} ({}/{})", file.name, i + 1, files.size()), &cancelled);
+        if (cancelled) {
+          ani_notify(NOTIFI::WARNING, getLangSTR(LANG_STR::FPKG_CANCELLED), copied.empty() ? "" : getLangSTR(LANG_STR::FPKG_COPIED) + ": " + copied);
+          return;
+        }
       }
       std::string &list = file.copied ? copied : failed;
       list += (list.empty() ? "" : ", ") + file.name;

@@ -307,7 +307,10 @@ int ItemzLaunchByUri(const char *uri) {
   return sceShellUIUtilLaunchByUri(uri, &Param);
 }
 
-bool copyFile(std::string source, std::string dest, bool show_progress, std::string label) {
+static int open_progress_bar(const char *msg, OrbisMsgDialogProgressBarType type);
+
+// passing cancelled adds a cancel button to the progress bar
+bool copyFile(std::string source, std::string dest, bool show_progress, std::string label, bool *cancelled) {
   std::string buf;
   int src = sceKernelOpen(source.c_str(), 0x0000, 0);
   if (src > 0) {
@@ -317,8 +320,10 @@ bool copyFile(std::string source, std::string dest, bool show_progress, std::str
     std::string part = dest + ".part";
     int out = sceKernelOpen(part.c_str(), 0x0001 | 0x0200 | 0x0400, 0777);
     if (out > 0) {
+      OrbisMsgDialogProgressBarType bar = cancelled ? ORBIS_MSG_DIALOG_PROGRESSBAR_TYPE_PERCENTAGE_CANCEL
+                                                    : ORBIS_MSG_DIALOG_PROGRESSBAR_TYPE_PERCENTAGE;
       if (show_progress)
-        progstart("Starting...");
+        open_progress_bar("Starting...", bar);
 
       // signed, sceKernelRead returns a negative value on error
       int bytes = 0;
@@ -346,6 +351,17 @@ bool copyFile(std::string source, std::string dest, bool show_progress, std::str
                                 getLangSTR(LANG_STR::COPYING_FILE), size);
               sceMsgDialogProgressBarSetValue(0, g_progress);
               sceMsgDialogProgressBarSetMsg(0, buf.c_str());
+            } else if (cancelled && status == ORBIS_COMMON_DIALOG_STATUS_FINISHED) {
+              // the copy is paused while asking
+              if (custom_Confirmation_Msg(getLangSTR(LANG_STR::FPKG_CANCEL_Q), getLangSTR(LANG_STR::FPKG_CONTINUE),
+                                          getLangSTR(LANG_STR::FPKG_CANCEL)) == NO) {
+                log_info("Copy of %s cancelled at %zu", source.c_str(), total);
+                *cancelled = true;
+                ok = false;
+                break;
+              }
+              sceMsgDialogTerminate();
+              open_progress_bar(buf.c_str(), bar);
             }
           }
         }
@@ -1211,8 +1227,6 @@ void Kill_BigApp(std::atomic<GameStatus> &status) {
 
 int progstart(const char *format, ...) {
 
-  int ret = 0;
-
   char buff[1024];
 
   memset(buff, 0, 1024);
@@ -1221,6 +1235,13 @@ int progstart(const char *format, ...) {
   va_start(args, format);
   vsprintf(&buff[0], format, args);
   va_end(args);
+
+  return open_progress_bar(buff, ORBIS_MSG_DIALOG_PROGRESSBAR_TYPE_PERCENTAGE);
+}
+
+static int open_progress_bar(const char *msg, OrbisMsgDialogProgressBarType type) {
+
+  int ret = 0;
 
   sceSysmoduleLoadModule(ORBIS_SYSMODULE_MESSAGE_DIALOG);
   sceMsgDialogInitialize();
@@ -1233,9 +1254,8 @@ int progstart(const char *format, ...) {
   memset(&progBarParam, 0, sizeof(OrbisMsgDialogProgressBarParam));
 
   dialogParam.progBarParam = &progBarParam;
-  dialogParam.progBarParam->barType =
-      ORBIS_MSG_DIALOG_PROGRESSBAR_TYPE_PERCENTAGE;
-  dialogParam.progBarParam->msg = &buff[0];
+  dialogParam.progBarParam->barType = type;
+  dialogParam.progBarParam->msg = msg;
 
   sceMsgDialogOpen(&dialogParam);
 
